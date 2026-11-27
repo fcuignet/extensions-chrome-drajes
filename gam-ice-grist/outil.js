@@ -1,4 +1,6 @@
-/* Page de l'outil : lecture dans GAM, comparaison avec Grist, écriture sur demande. */
+/* Page de l'outil : lecture dans GAM, comparaison avec Grist, écriture des chiffres sur demande.
+   Chaque comparaison réussie est tracée dans Grist : date de vérification des lignes identiques
+   (colonne Verifie_le) et une ligne dans le journal des passages (table ICE_Synchros). */
 "use strict";
 
 const DEFAUTS = {
@@ -9,11 +11,14 @@ const DEFAUTS = {
 };
 const GAM_URL = "https://gam.in.phm.education.gouv.fr/*";
 const COLONNES_REQUISES = ["Exercice", "Departement", "Source", ...ICE.CHAMPS.map((c) => c.id)];
+const COL_VERIF = "Verifie_le";         // date de dernière vérification, dans la table des accueils
+const TABLE_JOURNAL = "ICE_Synchros";   // journal des passages de l'extension
 
 const $ = (id) => document.getElementById(id);
 let lues = [];        // lignes lues dans GAM
 let aEcrire = [];     // lignes nouvelles ou modifiées par rapport à Grist
 let diagnostic = {};
+let remarques = [];   // avertissements de la dernière lecture, repris dans le journal des passages
 
 // ---------- utilitaires ----------
 function echapper(s) {
@@ -129,7 +134,7 @@ async function lignesGrist(codes) {
   const filtre = encodeURIComponent(JSON.stringify({ Departement: codes }));
   const data = await grist("/tables/" + (await tableGrist()) + "/records?filter=" + filtre);
   const index = {};
-  for (const r of data.records) index[r.fields.Exercice + "|" + r.fields.Departement] = r.fields;
+  for (const r of data.records) index[r.fields.Exercice + "|" + r.fields.Departement] = { id: r.id, fields: r.fields };
   return index;
 }
 
@@ -138,6 +143,7 @@ async function lire() {
   verrouiller(true);
   lues = [];
   aEcrire = [];
+  remarques = [];
   diagnostic = { date: new Date().toISOString(), version: chrome.runtime.getManifest().version };
   $("resultat").innerHTML = "<p class='aide'>Lecture en cours (le rapport peut mettre une minute à s'afficher)…</p>";
   try {
@@ -170,12 +176,14 @@ async function lire() {
     if (sansLigne.length) journal("Aucun accueil dans le rapport pour : " + sansLigne.join(", ") + ".");
     (it.avertissements || []).forEach((a) => journal(a, "erreur"));
     it.erreurs.forEach((e) => journal(e, "erreur"));
+    remarques = [...(it.avertissements || []), ...it.erreurs];
+    if (res.pagesNonAlignees) remarques.unshift("Pages du rapport de dispositions différentes.");
     const nbEx = new Set(it.lignes.map((l) => l.Exercice)).size;
     const nbDep = new Set(it.lignes.map((l) => l.Departement)).size;
     journal(it.lignes.length + " ligne(s) lue(s) : " + nbEx + " exercice(s), " + nbDep + " département(s)" +
       (it.controles ? " ; total régional contrôlé pour " + it.controles + " exercice(s)." : "."),
       it.lignes.length ? "ok" : "erreur");
-    await comparer();
+    await comparer({ type: "Lecture GAM", ecrites: 0 });
   } catch (e) {
     journal(e.message, "erreur");
     if (!lues.length) $("resultat").innerHTML = "<p class='aide'>Aucune donnée lue.</p>";
@@ -185,7 +193,8 @@ async function lire() {
 }
 
 // ---------- comparaison avec Grist ----------
-async function comparer() {
+// contexte : { type: "Lecture GAM" | "Écriture dans Grist", ecrites: nombre de lignes envoyées }
+async function comparer(contexte) {
   aEcrire = [];
   if (!lues.length) {
     $("resultat").innerHTML = "<p class='aide'>Aucune ligne exploitable. Voir le journal.</p>";
@@ -197,34 +206,72 @@ async function comparer() {
   } catch (e) {
     journal("Comparaison avec Grist impossible : " + e.message, "erreur");
   }
+  const comp = index ? ICE.comparerAvecGrist(lues, index) : null;
+  const cle = (l) => l.Exercice + "|" + l.Departement;
+  const etats = {};
+  if (comp) {
+    comp.nouvelles.forEach((x) => { etats[cle(x.ligne)] = { etat: "nouvelle ligne", classe: "nouveau", avant: null }; });
+    comp.modifiees.forEach((x) => { etats[cle(x.ligne)] = { etat: "modifiée", classe: "modifie", avant: x.avant.fields }; });
+    comp.identiques.forEach((x) => { etats[cle(x.ligne)] = { etat: "identique", classe: "", avant: x.avant.fields }; });
+    aEcrire = lues.filter((l) => etats[cle(l)].classe);
+  }
   const entete = "<tr><th>Département</th><th>Exercice</th>" +
     ICE.CHAMPS.map((c) => "<th>" + echapper(c.libelle) + "</th>").join("") + "<th>État</th></tr>";
-  const valeur = (v) => (v == null || v === "" ? null : Number(v));
   const corps = lues.map((l) => {
-    const avant = index ? index[l.Exercice + "|" + l.Departement] : undefined;
-    let etat = "non comparé";
-    let classe = "";
-    if (index) {
-      if (!avant) { etat = "nouvelle ligne"; classe = "nouveau"; aEcrire.push(l); }
-      else if (ICE.CHAMPS.some((c) => valeur(avant[c.id]) !== l[c.id])) {
-        etat = "modifiée"; classe = "modifie"; aEcrire.push(l);
-      } else etat = "identique";
-    }
+    const e = etats[cle(l)] || { etat: "non comparé", classe: "", avant: null };
+    const avant = e.avant;
     const cellules = ICE.CHAMPS.map((c) => {
-      const diff = avant && valeur(avant[c.id]) !== l[c.id];
+      const diff = avant && ICE.valeurGrist(avant[c.id]) !== l[c.id];
       return "<td>" + echapper(l[c.id]) +
         (diff ? "<span class='avant'>avant : " + echapper(avant[c.id] == null ? "vide" : avant[c.id]) + "</span>" : "") +
         "</td>";
     }).join("");
-    return "<tr class='" + classe + "'><td>" + echapper(l.Departement) + "</td><td>" + echapper(l.Exercice) +
-      "</td>" + cellules + "<td>" + etat + "</td></tr>";
+    return "<tr class='" + e.classe + "'><td>" + echapper(l.Departement) + "</td><td>" + echapper(l.Exercice) +
+      "</td>" + cellules + "<td>" + e.etat + "</td></tr>";
   }).join("");
-  const resume = index
-    ? aEcrire.length + " ligne(s) à écrire sur " + lues.length + " lue(s)."
+  const resume = comp
+    ? aEcrire.length + " ligne(s) à écrire sur " + lues.length + " lue(s) (" + comp.identiques.length + " identique(s))."
     : lues.length + " ligne(s) lue(s) ; comparaison avec Grist indisponible.";
   $("resultat").innerHTML = "<p>" + resume + "</p><table>" + entete + corps + "</table>";
-  $("btnEcrire").textContent = aEcrire.length ? "Écrire " + aEcrire.length + " ligne(s) dans Grist" : "Écrire dans Grist";
-  $("btnEcrire").disabled = !aEcrire.length;
+  const btn = $("btnEcrire");
+  if (aEcrire.length) btn.textContent = "Écrire " + aEcrire.length + " ligne(s) dans Grist";
+  else btn.textContent = comp ? "Rien à écrire : Grist est à jour" : "Écrire dans Grist";
+  btn.disabled = !aEcrire.length;
+  if (comp) await tracer(contexte, comp);
+}
+
+// Trace du passage dans Grist. Une erreur ici est signalée mais n'interrompt pas la lecture.
+async function tracer(contexte, comp) {
+  const date = new Date();
+  const table = await tableGrist();
+  const maj = comp.identiques.map((x) => ({ id: x.avant.id, fields: { [COL_VERIF]: Math.round(date.getTime() / 1000) } }));
+  try {
+    for (let i = 0; i < maj.length; i += 100) {
+      await grist("/tables/" + table + "/records", {
+        method: "PATCH",
+        body: JSON.stringify({ records: maj.slice(i, i + 100) })
+      });
+    }
+    if (maj.length) {
+      journal(maj.length + " ligne(s) identique(s) à GAM : date de vérification mise à jour dans Grist (" +
+        date.toLocaleString("fr-FR") + ").", "ok");
+    }
+  } catch (e) {
+    journal("Date de vérification non enregistrée dans Grist (colonne " + COL_VERIF + ") : " + e.message, "erreur");
+  }
+  try {
+    const fields = ICE.ligneJournal({
+      type: contexte.type, date, lues, comparaison: comp, ecrites: contexte.ecrites,
+      version: chrome.runtime.getManifest().version, remarques
+    });
+    await grist("/tables/" + encodeURIComponent(TABLE_JOURNAL) + "/records", {
+      method: "POST",
+      body: JSON.stringify({ records: [{ fields }] })
+    });
+    journal("Passage ajouté au journal des passages (table " + TABLE_JOURNAL + ").", "ok");
+  } catch (e) {
+    journal("Journal des passages non mis à jour (table " + TABLE_JOURNAL + ") : " + e.message, "erreur");
+  }
 }
 
 // ---------- écriture ----------
@@ -247,7 +294,7 @@ async function ecrire() {
       });
     }
     journal(records.length + " ligne(s) envoyée(s) à Grist. Vérification…", "ok");
-    await comparer();
+    await comparer({ type: "Écriture dans Grist", ecrites: records.length });
     if (aEcrire.length) journal("Vérification : " + aEcrire.length + " ligne(s) encore différente(s) dans Grist.", "erreur");
     else journal("Vérification : Grist est à jour pour toutes les lignes lues.", "ok");
   } catch (e) {

@@ -1,8 +1,10 @@
-# GAM → Grist · Stats ICE (version 0.2.2)
+# GAM → Grist · Stats ICE (version 0.3.0)
 
 Extension Chrome qui lit l'édition « Stats ICE » de GAM et met à jour la table `ICE_Accueils` du document Grist « ICE - Programmation des contrôles ».
 
 L'édition « Stats ICE » (`StatsIceDepartemental`) donne en une seule fois, pour les exercices choisis, une ligne par département de la région et une ligne « Total région ». L'extension n'a donc pas besoin de changer de département dans GAM.
+
+Depuis la version 0.3.0, chaque lecture réussie laisse une trace dans Grist, même quand aucun chiffre ne change (voir « Trace des vérifications »).
 
 Le rapport est découpé en pages d'environ 48 lignes (soit un peu plus de 4 exercices). Depuis la version 0.2.2, l'extension lit toutes les pages avec le bouton « Page suivante » du rapport et les recolle ; le journal indique le nombre de pages lues.
 
@@ -21,7 +23,16 @@ Si le mode développeur est bloqué sur le poste académique, il faudra passer p
 2. Cliquer sur l'icône de l'extension : la page de l'outil s'ouvre.
 3. **Section 2** : saisir la clé API Grist (Grist → Paramètres du profil → API), enregistrer, puis « Tester l'accès à la table ».
 4. **Section 3** : choisir les exercices, puis « Lire la statistique ICE ». Le rapport met environ 10 secondes à s'afficher, une trentaine de secondes pour tous les exercices (3 pages).
-5. **Section 4** : contrôler le tableau (lignes nouvelles en vert, modifiées en jaune avec l'ancienne valeur), puis « Écrire dans Grist ». L'outil relit Grist après l'écriture pour vérifier.
+5. **Section 4** : contrôler le tableau (lignes nouvelles en vert, modifiées en jaune avec l'ancienne valeur), puis « Écrire dans Grist ». L'outil relit Grist après l'écriture pour vérifier. Quand tout est identique, le bouton reste grisé et affiche « Rien à écrire : Grist est à jour ».
+
+## Trace des vérifications (depuis 0.3.0)
+
+À chaque comparaison réussie avec Grist (après une lecture de GAM, puis après chaque écriture), l'extension enregistre automatiquement :
+
+- dans `ICE_Accueils`, la colonne **Vérifié le** (`Verifie_le`) des lignes identiques à GAM : date et heure de la dernière confirmation. Une ligne modifiée n'est datée qu'une fois écrite et revérifiée ;
+- dans la table **`ICE_Synchros`** (journal des passages), une ligne par passage : date, type (« Lecture GAM » ou « Écriture dans Grist »), exercices lus, nombre de lignes lues, identiques, nouvelles, modifiées, écrites, version de l'extension et avertissements éventuels.
+
+Ces deux écritures ne modifient aucun chiffre. Si elles échouent (table absente, droits insuffisants), le journal de l'outil le signale et la lecture continue.
 
 ## Contrôles
 
@@ -35,7 +46,7 @@ Si le mode développeur est bloqué sur le poste académique, il faudra passer p
 
 - Elle agit uniquement dans votre session GAM, avec vos droits, comme la page « Éditions » de GAM : préparation de l'édition, choix des exercices, « Afficher le rapport ».
 - Elle n'écrit rien dans GAM et ne change pas le département affiché.
-- Dans Grist, elle ne fait que créer ou mettre à jour des lignes, repérées par le couple **Exercice + Département**. Elle ne supprime rien. Colonnes écrites : `Avec_hebergement`, `Scoutisme`, `ASH_Jeunes`, `ASH_Loisirs`, `ASH_Periscolaire`, `Source`.
+- Dans Grist, elle ne fait que créer ou mettre à jour des lignes, repérées par le couple **Exercice + Département**, et ajouter des lignes au journal des passages. Elle ne supprime rien. Colonnes écrites dans `ICE_Accueils` : `Avec_hebergement`, `Scoutisme`, `ASH_Jeunes`, `ASH_Loisirs`, `ASH_Periscolaire`, `Source` (sur clic du bouton) et `Verifie_le` (à chaque vérification).
 - Elle ne lit que des chiffres agrégés, sans donnée nominative.
 - La clé API Grist reste dans ce navigateur (stockage local de l'extension).
 
