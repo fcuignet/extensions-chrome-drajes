@@ -178,7 +178,47 @@
     };
   }
 
-  const api = { CHAMPS, DEPARTEMENTS, interpreter, lireRapport, exercice, nombre, normLab, codeDepartement };
+  /*
+   * Compare les lignes lues dans GAM aux lignes de Grist, indexées par « Exercice|Departement »
+   * (valeur : enregistrement Grist { id, fields }). Une ligne est identique si ses cinq comptages
+   * sont égaux ; une case vide dans Grist compte comme différente de 0.
+   */
+  function valeurGrist(v) {
+    return v == null || v === "" ? null : Number(v);
+  }
+
+  function comparerAvecGrist(lues, index) {
+    const res = { nouvelles: [], modifiees: [], identiques: [] };
+    for (const l of lues) {
+      const avant = index[l.Exercice + "|" + l.Departement];
+      if (!avant) res.nouvelles.push({ ligne: l, avant: null });
+      else if (CHAMPS.some((c) => valeurGrist(avant.fields[c.id]) !== l[c.id])) res.modifiees.push({ ligne: l, avant });
+      else res.identiques.push({ ligne: l, avant });
+    }
+    return res;
+  }
+
+  // Ligne du journal des passages (table ICE_Synchros) ; date en secondes, comme l'attend Grist.
+  function ligneJournal(o) {
+    const exercices = [...new Set(o.lues.map((l) => l.Exercice))].sort();
+    return {
+      Date: Math.round(o.date.getTime() / 1000),
+      Type: o.type,
+      Exercices: exercices.join(", "),
+      Lues: o.lues.length,
+      Identiques: o.comparaison.identiques.length,
+      Nouvelles: o.comparaison.nouvelles.length,
+      Modifiees: o.comparaison.modifiees.length,
+      Ecrites: o.ecrites || 0,
+      Version: o.version || "",
+      Remarques: (o.remarques || []).join(" ; ").slice(0, 1000)
+    };
+  }
+
+  const api = {
+    CHAMPS, DEPARTEMENTS, interpreter, lireRapport, exercice, nombre, normLab, codeDepartement,
+    valeurGrist, comparerAvecGrist, ligneJournal
+  };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else racine.ICE = api;
 })(typeof window !== "undefined" ? window : globalThis);

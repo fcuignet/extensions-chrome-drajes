@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "GAM → Grist (Stats ICE)",
-  "version": "0.2.2",
-  "description": "Reprend la statistique ICE de GAM pour les départements accessibles et met à jour la table ICE_Accueils d'un document Grist.",
+  "version": "0.3.0",
+  "description": "Reprend la statistique ICE de GAM pour les départements accessibles et met à jour la table ICE_Accueils d'un document Grist, en traçant chaque vérification.",
   "permissions": ["scripting", "storage"],
   "host_permissions": [
     "https://gam.in.phm.education.gouv.fr/*",

@@ -5,7 +5,7 @@ Elles agissent uniquement dans la session de l'utilisateur, avec ses droits. Auc
 
 | Dossier | Application source | Destination Grist | État |
 |---|---|---|---|
-| `gam-ice-grist/` | GAM (back-office ACM) — édition « Stats ICE » (10 départements) | ICE - Programmation des contrôles, table `ICE_Accueils` | 0.2.2, lecture de toutes les pages du rapport validée sur GAM le 27/11/2026 |
+| `gam-ice-grist/` | GAM (back-office ACM) — édition « Stats ICE » (10 départements) | ICE - Programmation des contrôles, tables `ICE_Accueils` et `ICE_Synchros` (journal des passages) | 0.3.0, trace de chaque vérification (colonne « Vérifié le » et journal des passages) |
 | `baf-extract/` | Application d'administration BAFA-BAFD — recherches de sessions | export CSV / JSON et envoi vers Formation - Gestion des OF | 0.2.0 |
 | `carte-pro-grist/` | recherche-educateur.sports.gouv.fr — cartes professionnelles | table des stagiaires (FOROMES) | 0.4.0 |
 
@@ -22,6 +22,7 @@ Le mode d'emploi de chaque extension est dans son fichier `LISEZMOI.md`.
 ```
 node tests/gam-ice-grist/test-interpretation.js "$PWD/gam-ice-grist/interpretation.js"
 node tests/gam-ice-grist/test-matrice.js gam-ice-grist/gam-page.js
+node tests/gam-ice-grist/test-trace.js "$PWD/gam-ice-grist/interpretation.js"
 ```
 
 ## Règles
